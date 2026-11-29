@@ -71,7 +71,7 @@ export async function runScheduledSource(sourceName: string) {
         const age = now - row.issueDate.getTime();
         return row.validationStatus === "VALID"
           && !isFutureObservationDate(row.issueDate, pdfBatch.retrievedAt)
-          && age >= 0
+          && age >= -24 * 60 * 60 * 1000
           && age <= 14 * 24 * 60 * 60 * 1000;
       });
       const latestByTenor = new Map(freshRows.map((row) => [row.tenorDays, row] as const));
