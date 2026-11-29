@@ -11,7 +11,7 @@ CBK fetchers and historical parsers
                          ↓
 Validation, freshness classification, lineage, duplicate detection
                          ↓
-MySQL/TiDB database through Drizzle ORM
+Neon PostgreSQL database through Drizzle ORM (`drizzle-orm/node-postgres` and `pg`)
                          ↓
 Synchronous Python quant-engine process adapter
                          ↓
@@ -38,7 +38,7 @@ The sidebar contains Overview, Market Intelligence, Yield Curve, Fixed Income, D
 
 `drizzle/schema.ts` contains users, data sources, ingestion runs, current market observations, Treasury Bills, Treasury Bonds, FX rates, historical prices, yield-curve observations, instruments, portfolios, portfolio positions, risk results, pricing results, model runs, system status, and audit logs. Additive migrations are stored in `drizzle/` and snapshots in `drizzle/meta/`.
 
-Source rows retain observation timestamps, publication timestamps, retrieval timestamps, expected frequency, currency, source URL, raw values, ingestion status, quality, and validation-related metadata. The database is MySQL/TiDB; it is not SQLite.
+Source rows retain observation timestamps, publication timestamps, retrieval timestamps, expected frequency, currency, source URL, raw values, ingestion status, quality, and validation-related metadata. The production data store is PostgreSQL in Neon, using the `pg` connection pool and `DATABASE_URL`; it is not MySQL/TiDB or SQLite. The active FINTEL project inspected on 29 November 2026 is `frosty-fog-99785728`, branch `br-sweet-pine-bagfz5wl` (`main`).
 
 ## Quantitative engine
 
@@ -46,4 +46,4 @@ Source rows retain observation timestamps, publication timestamps, retrieval tim
 
 ## External boundaries
 
-The CBK source is public and officially published by the Central Bank of Kenya. FINTEL is independent and does not imply CBK endorsement. OAuth and Forge services use runtime environment variables. GitHub is not connected in this session. Production task registration is not performed against the sandbox.
+The CBK source is public and officially published by the Central Bank of Kenya. FINTEL is independent and does not imply CBK endorsement. OAuth and Forge services use runtime environment variables. GitHub hosts the version-controlled repository and CI workflows; production runtime credentials remain in Render environment variables and are not stored in this repository. Scheduler/task activation and ingestion freshness must be checked against the live service and Neon source records.
