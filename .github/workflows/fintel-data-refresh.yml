@@ -9,6 +9,7 @@ on:
       - "server/ingestion/cbk.ts"
       - "server/ingestion/phase2.ts"
       - "server/db.ts"
+      - "server/api.ts"
   schedule:
     - cron: "15 6 * * 1-5"
     - cron: "30 10 * * 1-5"

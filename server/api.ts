@@ -3,7 +3,7 @@ import { z } from "zod";
 import { derivativePayload, engineStatus, runEngine, sampleMarketFields, QuantEngineError } from "./quant_engine/client";
 import { fetchCbkBatch, fetchWithRetry, CBK_URLS } from "./ingestion/cbk";
 import { fetchTreasuryBondDocuments, parseHistoricalFxCsv, parseHistoricalTreasuryBillHtml } from "./ingestion/phase2";
-import { getDataHealth, getRecentIngestionRuns, getHistoricalCoverage, getHistoricalPriceSeries, getLatestFxRates, getLatestMarketData, getLatestPortfolioPositions, getLatestTreasuryBills, getLatestTreasuryBonds, getLatestYieldCurve, persistCbkBatch, persistHistoricalObservations, persistTreasuryBondBatch } from "./db";
+import { getDataHealth, checkDatabaseConnection, getRecentIngestionRuns, getHistoricalCoverage, getHistoricalPriceSeries, getLatestFxRates, getLatestMarketData, getLatestPortfolioPositions, getLatestTreasuryBills, getLatestTreasuryBonds, getLatestYieldCurve, persistCbkBatch, persistHistoricalObservations, persistTreasuryBondBatch } from "./db";
 import { INGESTION_SCHEDULES } from "./scheduler";
 import { sdk, type AuthenticatedUser } from "./_core/sdk";
 import { hasPermission } from "./_core/permissions";
@@ -139,7 +139,22 @@ export function registerFinancialApi(app: Express) {
     const callbackReady = Boolean(process.env.CBK_CRON_SECRET);
     return { status: callbackReady ? "CALLBACK READY" : "SETUP REQUIRED", schedulerProvider: "GitHub Actions (external scheduled workflow)", activation: callbackReady ? "Callback secret is configured. Confirm .github/workflows/cbk-ingestion.yml has the matching repository secrets and a successful run." : "Set CBK_CRON_SECRET in the Render service and as a GitHub Actions repository secret, plus FINTEL_BASE_URL in GitHub Actions.", callbackPath: "/api/scheduled/cbk-ingestion", schedules: INGESTION_SCHEDULES };
   }));
-  app.get("/api/system/health", (_req, res) => sendAsync(res, async () => ({ status: "OK", service: "FINTEL", timestamp: new Date().toISOString() })));
+  app.get("/api/system/health", (_req, res) => sendAsync(res, async () => ({
+    status: "OK",
+    service: "FINTEL",
+    commit: process.env.RENDER_GIT_COMMIT ?? null,
+    timestamp: new Date().toISOString(),
+  })));
+  app.get("/api/system/readiness", (_req, res) => sendAsync(res, async () => {
+    const database = await checkDatabaseConnection();
+    return {
+      status: database.status === "connected" ? "ready" : "not_ready",
+      service: "FINTEL",
+      database: database.status,
+      ...(database.code ? { code: database.code } : {}),
+      timestamp: new Date().toISOString(),
+    };
+  }));
   app.get("/api/system/status", (_req, res) => sendAsync(res, async () => {
     const health = await getDataHealth();
     const sources = health.sources ?? [];
