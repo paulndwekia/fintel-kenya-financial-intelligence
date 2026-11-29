@@ -24,6 +24,25 @@ afterAll(async () => {
 });
 
 describe("financial REST integration", () => {
+  it("exposes the deployed commit from the liveness endpoint", async () => {
+    const response = await fetch(`${baseUrl}/api/system/health`);
+    const body = await response.json();
+    expect(response.status).toBe(200);
+    expect(body.status).toBe("OK");
+    expect(body.service).toBe("FINTEL");
+    expect(body.commit).toBe(process.env.RENDER_GIT_COMMIT ?? null);
+    expect(Number.isNaN(Date.parse(body.timestamp))).toBe(false);
+  });
+
+  it("reports database readiness only after a successful PostgreSQL probe", async () => {
+    const response = await fetch(`${baseUrl}/api/system/readiness`);
+    const body = await response.json();
+    expect([200, 503]).toContain(response.status);
+    expect(["ready", "not_ready"]).toContain(body.status);
+    expect(["connected", "unavailable", "not_configured"]).toContain(body.database);
+    expect(body.status === "ready").toBe(body.database === "connected");
+  });
+
   it("returns a trustable CBK state with source metadata", async () => {
     const response = await fetch(`${baseUrl}/api/market/cbk`);
     const body = await response.json();
