@@ -39,6 +39,7 @@ describe("FINTEL Phase 2 ingestion parsers", () => {
       latestObservation: latest,
       latestAuctionRejected: 0,
       olderRejected: 4,
+      futureDatedRejected: 0,
     });
   });
 
@@ -54,6 +55,7 @@ describe("FINTEL Phase 2 ingestion parsers", () => {
       latestObservation: latest,
       latestAuctionRejected: 1,
       olderRejected: 0,
+      futureDatedRejected: 0,
     });
   });
 
@@ -65,12 +67,20 @@ describe("FINTEL Phase 2 ingestion parsers", () => {
     ], attemptedAt).current).toBe(false);
   });
 
-  it("does not mark a next-Nairobi-day Bond auction current inside the UTC 24-hour tolerance", () => {
+  it("ignores a next-Nairobi-day Bond result when assessing the latest published auction", () => {
+    const published = new Date("2026-11-23T00:00:00.000Z");
     const future = new Date("2026-11-30T00:00:00.000Z");
     const attemptedAt = new Date("2026-11-29T07:00:00.000Z");
     expect(assessBondBatchFreshness([
+      { validationStatus: "VALID" as const, observationDate: published, documentUrl: "published-cbk.pdf" },
       { validationStatus: "VALID" as const, observationDate: future, documentUrl: "future-cbk.pdf" },
-    ], attemptedAt).current).toBe(false);
+    ], attemptedAt)).toEqual({
+      current: true,
+      latestObservation: published,
+      latestAuctionRejected: 0,
+      olderRejected: 0,
+      futureDatedRejected: 1,
+    });
   });
 
   it("deduplicates repeated issue codes in CBK bond table and result headings", () => {
