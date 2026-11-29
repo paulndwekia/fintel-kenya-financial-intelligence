@@ -71,6 +71,20 @@ describe("FINTEL source freshness status", () => {
     })).toBe("STALE");
   });
 
+  it("marks a next-Nairobi-day observation STALE even within the 24-hour UTC tolerance", () => {
+    const attemptedAt = new Date("2026-11-29T07:00:00.000Z");
+    expect(classifyObservedDataStatus({
+      latestObservation: new Date("2026-11-30T00:00:00.000Z"),
+      attemptedAt,
+      processedCount: 3,
+    })).toBe("STALE");
+    expect(classifyObservedDataStatus({
+      latestObservation: new Date("2026-11-29T00:00:00.000Z"),
+      attemptedAt,
+      processedCount: 3,
+    })).toBe("CURRENT");
+  });
+
   it("does not call an empty ingestion run CURRENT", () => {
     expect(classifyObservedDataStatus({
       latestObservation: null,
