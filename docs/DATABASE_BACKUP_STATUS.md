@@ -2,13 +2,13 @@
 
 ## Current database
 
-FINTEL now uses a fresh PostgreSQL database in the dedicated Neon project `FINTEL`. The owner explicitly selected a clean start on 10 November 2026. No old Aiven MySQL rows are being imported.
+FINTEL uses a PostgreSQL database in the dedicated Neon project `FINTEL` (project ID `frosty-fog-99785728`, default branch `main`, branch ID `br-sweet-pine-bagfz5wl`; inspected 29 November 2026). The owner selected a clean start on 10 November 2026. No old Aiven MySQL rows are being imported. Render startup logs confirm the service uses a pre-provisioned Neon PostgreSQL schema; the protected runtime `DATABASE_URL` value is not included in this document.
 
 The old file `backups/fintel-schema-2026-09-20.sql` is a historical, schema-only MySQL archive. It is not used to create the new PostgreSQL database and contains no production rows.
 
 ## Fresh-start bootstrap
 
-The PostgreSQL schema in `drizzle/schema.ts` is the source of truth. The deployment runs Drizzle's PostgreSQL schema push before starting the application. Official CBK ingestion workflows create the fresh market-data history as source records are fetched and validated.
+The PostgreSQL schema in `drizzle/schema.ts` and version-controlled SQL migrations are the source of truth. The production Render service explicitly disables startup schema push and logs that schema changes must be applied as reviewed SQL migrations. Apply production DDL through an owner-authorized migration process, then verify the migration record and service startup. Official CBK ingestion workflows create market-data history as source records are fetched and validated.
 
 ## Backup status
 

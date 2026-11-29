@@ -1,6 +1,6 @@
 # FINTEL — Kenya Financial Intelligence
 
-FINTEL is the frontend evolution of the Kenya Financial Intelligence platform. It combines official Central Bank of Kenya observations, an existing Drizzle/MySQL data layer, the existing Python quantitative engine, Express REST endpoints, tRPC procedures, and a React institutional terminal.
+FINTEL is the frontend evolution of the Kenya Financial Intelligence platform. It combines official Central Bank of Kenya observations, a Drizzle ORM data layer on PostgreSQL, the existing Python quantitative engine, Express REST endpoints, tRPC procedures, and a React institutional terminal.
 
 ## Architecture
 
@@ -9,7 +9,7 @@ Official CBK pages and documents
         ↓
 CBK ingestion, validation, deduplication, and lineage
         ↓
-MySQL/TiDB via Drizzle
+PostgreSQL via Drizzle (`node-postgres`)
         ↓
 Existing Python quantitative engine
         ↓
