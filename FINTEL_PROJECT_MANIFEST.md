@@ -3,15 +3,15 @@
 ## Project identity
 
 **Project:** FINTEL — Kenya Financial Intelligence  
-**Current date:** 20 September 2026  
-**Current checkpoint:** `32df1dea` preservation checkpoint  
-**Repository state:** Clean local working tree at the start of this handoff; existing `origin` points to the managed project artifact repository. GitHub backup is **NOT COMPLETED** because the GitHub connector is disabled.
+**Reconciled:** 29 November 2026  
+**Current GitHub baseline:** `694da62c` (`Exclude future-dated observations from FINTEL analysis`)  
+**Repository state:** `paulndwekia/fintel-kenya-financial-intelligence` on GitHub `main` is the active version-controlled source. This document supersedes the September 2026 handoff snapshot; its local-working-tree and disconnected-GitHub notes are historical.
 
 ## Technology
 
 The frontend is React 19 with TypeScript, Vite, Tailwind CSS, Recharts, Framer Motion, shadcn-style UI components, and tRPC hydration. The backend is Express with REST endpoints and tRPC procedures. Authentication uses the existing Manus OAuth/session integration. Authorization uses server-side role permissions for `admin`, `analyst`, `client`, `viewer`, and legacy `user` roles.
 
-The data layer is Drizzle ORM over MySQL/TiDB. The quantitative engine is Python 3 with NumPy and SciPy, invoked through the existing synchronous process adapter at `server/quant_engine/client.ts`. CBK ingestion is implemented in `server/ingestion/cbk.ts`; Treasury Bond and historical parsers are in `server/ingestion/phase2.ts`.
+The data layer is Drizzle ORM over PostgreSQL using `drizzle-orm/node-postgres` and the `pg` connection pool, configured by `DATABASE_URL`; `drizzle.config.ts` declares the PostgreSQL dialect. The live FINTEL database inspected for this review is in Neon project `FINTEL` (project ID `frosty-fog-99785728`, branch `main`, ID `br-sweet-pine-bagfz5wl`). Render startup logs confirm use of a pre-provisioned Neon PostgreSQL schema and explicitly state that startup schema push is disabled. The runtime `DATABASE_URL` secret itself was not read. The quantitative engine is Python 3 with NumPy and SciPy, invoked through the existing synchronous process adapter at `server/quant_engine/client.ts`. CBK ingestion is implemented in `server/ingestion/cbk.ts`; Treasury Bond and historical parsers are in `server/ingestion/phase2.ts`.
 
 ## Current system
 
@@ -25,7 +25,7 @@ REST routes live in `server/api.ts`. tRPC contracts live in `server/routers.ts`.
 
 ## Deployment architecture
 
-The current project runs as a managed WebDev application with a Vite development server and an Express production bundle. Deployment is required before Heartbeat jobs can reach the callback. No public deployment or domain change was performed during this preservation task.
+The production application is deployed as a Docker web service on Render at `https://fintel-kenya-financial-intelligence.onrender.com/`, connected to the GitHub `main` branch with automatic deployments. The Render service health check is `/api/system/health`. Current database schema changes are managed as reviewed PostgreSQL SQL migrations; do not run a Drizzle schema push or legacy MySQL/TiDB migration against production.
 
 ## Testing status
 
@@ -59,7 +59,7 @@ The Python engine is a synchronous process bridge rather than a separately deplo
 
 ## Database backup status
 
-A verified schema-only TiDB export is included at `backups/fintel-schema-2026-09-20.sql`. Database data backup is **NOT COMPLETED**; no database rows or private user information are included in the portable package.
+The file `backups/fintel-schema-2026-09-20.sql` is a historical, schema-only MySQL/TiDB archive from the earlier architecture. It is not the active PostgreSQL schema and contains no current production rows. The active Neon project has six-hour point-in-time restore history, but an independent encrypted logical backup is **NOT YET CONFIGURED**. See `docs/DATABASE_BACKUP_STATUS.md`; do not describe FINTEL as having a tested full disaster-recovery backup until an external encrypted export and restore test exist.
 
 ## Portable archive
 
