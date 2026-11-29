@@ -142,7 +142,10 @@ export function assessBondBatchFreshness(
   ).length;
   const olderRejected = rejected.length - latestAuctionRejected;
   const ageMs = latestValidDate ? attemptedAt.getTime() - latestValidDate.getTime() : Number.POSITIVE_INFINITY;
-  const fresh = ageMs >= -24 * 60 * 60 * 1000 && ageMs <= 14 * 24 * 60 * 60 * 1000;
+  const fresh = Boolean(latestValidDate)
+    && !isFutureObservationDate(latestValidDate, attemptedAt)
+    && ageMs >= -24 * 60 * 60 * 1000
+    && ageMs <= 14 * 24 * 60 * 60 * 1000;
   const newestDateIsValid = Boolean(latestBatchDate && latestValidDate && latestBatchDate.getTime() === latestValidDate.getTime());
   return {
     current: fresh && newestDateIsValid && latestAuctionRejected === 0,
