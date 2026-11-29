@@ -65,6 +65,14 @@ describe("FINTEL Phase 2 ingestion parsers", () => {
     ], attemptedAt).current).toBe(false);
   });
 
+  it("does not mark a next-Nairobi-day Bond auction current inside the UTC 24-hour tolerance", () => {
+    const future = new Date("2026-11-30T00:00:00.000Z");
+    const attemptedAt = new Date("2026-11-29T07:00:00.000Z");
+    expect(assessBondBatchFreshness([
+      { validationStatus: "VALID" as const, observationDate: future, documentUrl: "future-cbk.pdf" },
+    ], attemptedAt).current).toBe(false);
+  });
+
   it("deduplicates repeated issue codes in CBK bond table and result headings", () => {
     const cbkText = [
       "A.",
