@@ -404,19 +404,25 @@ export async function persistTreasuryBondBatch(records: BondObservation[], optio
   const db = await getDb();
   if (!db) throw new Error("Database unavailable");
   const attemptedAt = options.retrievedAt;
-  const parsedRejected = records.filter((row) => row.validationStatus !== "VALID").length;
+  const publishedRecords = records.filter((row) => !row.observationDate || !isFutureObservationDate(row.observationDate, attemptedAt));
+  const futureDatedRows = records.filter((row) => row.observationDate && isFutureObservationDate(row.observationDate, attemptedAt));
+  const parsedRejected = records.filter((row) => row.validationStatus !== "VALID" || Boolean(row.observationDate && isFutureObservationDate(row.observationDate, attemptedAt))).length;
   const sourceId = await upsertDataSource({
     name: "CBK Treasury Bonds",
     sourceType: "official PDF result documents",
     endpoint: "https://www.centralbank.go.ke/bills-bonds/treasury-bonds/",
-    status: records.some((row) => row.validationStatus === "VALID") ? "STALE" : "ERROR",
+    status: publishedRecords.some((row) => row.validationStatus === "VALID") ? "STALE" : "ERROR",
     attemptedAt,
     successfulAt: null,
-    recordCount: records.length,
+    recordCount: publishedRecords.length,
     recordsRejected: parsedRejected,
-    latestObservation: records.filter((row) => row.validationStatus === "VALID").map((row) => row.observationDate).filter(Boolean).sort((a, b) => b!.getTime() - a!.getTime())[0] ?? null,
+    latestObservation: publishedRecords.filter((row) => row.validationStatus === "VALID").map((row) => row.observationDate).filter(Boolean).sort((a, b) => b!.getTime() - a!.getTime())[0] ?? null,
     expectedFrequency: "AUCTION",
-    lastError: options.errors?.length ? options.errors.map((item) => item.error).join("; ") : parsedRejected ? parsedRejected + " bond observations failed validation." : null,
+    lastError: [
+      ...(options.errors ?? []).map((item) => item.error),
+      parsedRejected ? `${parsedRejected} bond observation(s) failed validation or were quarantined.` : null,
+      futureDatedRows.length ? `${futureDatedRows.length} next-Nairobi-day bond observation(s) were quarantined until their publication date.` : null,
+    ].filter(Boolean).join("; ") || null,
   });
   let inserted = 0;
   let refreshed = 0;
@@ -424,7 +430,7 @@ export async function persistTreasuryBondBatch(records: BondObservation[], optio
   let rejected = 0;
 
   for (const row of records) {
-    if (row.validationStatus !== "VALID") { rejected++; continue; }
+    if (row.validationStatus !== "VALID" || Boolean(row.observationDate && isFutureObservationDate(row.observationDate, attemptedAt))) { rejected++; continue; }
     const recordValues = {
       securityCode: row.securityCode,
       isin: row.isin,
@@ -505,6 +511,9 @@ export async function persistTreasuryBondBatch(records: BondObservation[], optio
     freshness.olderRejected > 0
       ? `${freshness.olderRejected} older Bond observation(s) were quarantined; these do not invalidate a complete latest auction.`
       : null,
+    freshness.futureDatedRejected > 0
+      ? `${freshness.futureDatedRejected} next-Nairobi-day Bond observation(s) were quarantined until their publication date.`
+      : null,
     ...(options.errors ?? []).map((item) => item.error),
     status === "STALE" && freshness.latestAuctionRejected === 0
       ? "The latest validated CBK Treasury Bond observation is outside the 14-day freshness window or the newest result batch is incomplete."
@@ -523,7 +532,7 @@ export async function persistTreasuryBondBatch(records: BondObservation[], optio
     status,
     attemptedAt,
     successfulAt: processedCount > 0 ? attemptedAt : null,
-    recordCount: records.length,
+    recordCount: publishedRecords.length,
     recordsRejected: rejected,
     recordsInserted: inserted,
     duplicates,
@@ -537,7 +546,7 @@ export async function persistTreasuryBondBatch(records: BondObservation[], optio
     status,
     attemptedAt,
     completedAt: finishedAt,
-    observationStart: records.map((row) => row.observationDate).filter(Boolean).sort((a, b) => a!.getTime() - b!.getTime())[0] ?? null,
+    observationStart: publishedRecords.map((row) => row.observationDate).filter(Boolean).sort((a, b) => a!.getTime() - b!.getTime())[0] ?? null,
     observationEnd: latestValidObservation,
     recordsImported: inserted + refreshed,
     recordsRejected: rejected,
@@ -548,6 +557,7 @@ export async function persistTreasuryBondBatch(records: BondObservation[], optio
       refreshed,
       latestAuctionRejected: freshness.latestAuctionRejected,
       olderRejected: freshness.olderRejected,
+      futureDatedRejected: freshness.futureDatedRejected,
     },
   });
   return { status, inserted, refreshed, duplicates, rejected, errors: options.errors ?? [], sourceId };
