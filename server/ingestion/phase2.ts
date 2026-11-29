@@ -393,10 +393,21 @@ async function discoverTreasuryBillResultLinks(html: string, errors: Array<{ url
 }
 
 /** Return only a full, fresh, three-tenor CBK auction observation. */
+export function filterFreshPublishedTreasuryBillRows(records: BillObservation[], asOf: Date) {
+  return records.filter((row) => {
+    const age = asOf.getTime() - row.issueDate.getTime();
+    return row.validationStatus === "VALID"
+      && !isFutureObservationDate(row.issueDate, asOf)
+      && age >= -24 * 60 * 60 * 1000
+      && age <= 14 * 24 * 60 * 60 * 1000;
+  });
+}
+
 export async function fetchTreasuryBillResultDocuments(options: { maxDocuments?: number; sourceHtml?: string } = {}) {
   const retrievalTimestamp = new Date();
   const html = options.sourceHtml ?? await fetchWithRetry(CBK_URLS.treasuryBills);
   const errors: Array<{ url: string; error: string }> = [];
+  let futureDatedRows = 0;
   const discovered = await discoverTreasuryBillResultLinks(html, errors);
   const allLinks = [
     ...CBK_TBILL_BOOTSTRAP_DOCUMENTS.map((url) => ({ url, label: "Verified CBK result (freshness-gated)" })),
@@ -415,21 +426,26 @@ export async function fetchTreasuryBillResultDocuments(options: { maxDocuments?:
       parser = new PDFParse({ data: await fetchPdfBuffer(link.url) });
       const result = await parser.getText();
       const records = parseTreasuryBillResultText(result.text, link.url, retrievalTimestamp);
-      const freshRecords = records.filter((row) => {
-        const age = retrievalTimestamp.getTime() - row.issueDate.getTime();
-        return row.validationStatus === "VALID" && age >= -24 * 60 * 60 * 1000 && age <= 14 * 24 * 60 * 60 * 1000;
-      });
+      futureDatedRows += records.filter((row) => row.validationStatus === "VALID" && isFutureObservationDate(row.issueDate, retrievalTimestamp)).length;
+      const freshRecords = filterFreshPublishedTreasuryBillRows(records, retrievalTimestamp);
       if (freshRecords.length === 3 && [91, 182, 364].every((tenor) => freshRecords.some((row) => row.tenorDays === tenor))) {
-        return { records: freshRecords, errors, links, retrievedAt: retrievalTimestamp };
+        return { records: freshRecords, errors, links, retrievedAt: retrievalTimestamp, futureDatedRows };
       }
-      errors.push({ url: link.url, error: records.length ? "PDF contained no complete fresh 91/182/364-day tenor set." : "PDF text did not contain a complete recognizable Treasury Bill result." });
+      errors.push({
+        url: link.url,
+        error: records.length
+          ? futureDatedRows > 0
+            ? "PDF contained next-Nairobi-day observations that are not published yet or no complete fresh 91/182/364-day tenor set."
+            : "PDF contained no complete fresh 91/182/364-day tenor set."
+          : "PDF text did not contain a complete recognizable Treasury Bill result.",
+      });
     } catch (error) {
       errors.push({ url: link.url, error: error instanceof Error ? error.message : "PDF parse failed" });
     } finally {
       if (parser) await parser.destroy().catch(() => undefined);
     }
   }
-  return { records: [] as BillObservation[], errors, links, retrievedAt: retrievalTimestamp };
+  return { records: [] as BillObservation[], errors, links, retrievedAt: retrievalTimestamp, futureDatedRows };
 }
 
 function csvDate(value: string) {
