@@ -102,13 +102,30 @@ export async function persistCbkBatch(batch: CbkBatch) {
   const counterFor = (sourceName: string) => counters.get(sourceName) ?? { inserted: 0, duplicates: 0, rejected: 0 };
   const sourceRows = (name: string) => name === "CBK key rates and FX" ? [...batch.marketRates, ...batch.fxRates] : name === "CBK Treasury Bills" ? batch.treasuryBills : name === "CBK yield curve observations" ? batch.yieldCurve : [];
   const sourceFrequency = (name: string) => name === "CBK key rates and FX" ? "DAILY" : name === "CBK Treasury Bills" || name === "CBK yield curve observations" ? "AUCTION" : "AS_PUBLISHED";
-  const sourceRejected = (name: string) => sourceRows(name).filter((row) => row.validationStatus !== "VALID").length;
-  const sourceLatest = (name: string) => sourceRows(name).map((row) => { const value = row as { observationDate?: Date; issueDate?: Date; auctionDate?: Date }; return value.observationDate ?? value.issueDate ?? value.auctionDate ?? null; }).filter(Boolean).sort((a, b) => b!.getTime() - a!.getTime())[0] ?? null;
+  const rowObservationDate = (row: unknown) => {
+    const value = row as { observationDate?: Date; issueDate?: Date; auctionDate?: Date };
+    return value.observationDate ?? value.issueDate ?? value.auctionDate ?? null;
+  };
+  const rowIsFuture = (row: unknown) => {
+    const observationDate = rowObservationDate(row);
+    return Boolean(observationDate && isFutureObservationDate(observationDate, retrievalTimestamp));
+  };
+  const validSourceRows = (name: string) => sourceRows(name).filter((row) => row.validationStatus === "VALID" && !rowIsFuture(row));
+  const sourceRejected = (name: string) => sourceRows(name).filter((row) => row.validationStatus !== "VALID" || rowIsFuture(row)).length;
+  const sourceLatest = (name: string) => validSourceRows(name).map(rowObservationDate).filter((value): value is Date => Boolean(value)).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+  const effectiveSourceStatus = (name: string, status: string) => status === "CURRENT" && validSourceRows(name).length === 0 ? "DATA REQUIRED" : status;
 
   // Register attempted sources before persistence so even failed/partial source runs remain visible.
   for (const source of batch.sources) {
-    if (source.status === "DATA REQUIRED" && sourceRows(source.name).length === 0) continue;
-    sourceIds.set(source.name, await upsertDataSource({ name: source.name, sourceType: source.sourceType, endpoint: source.endpoint, status: source.status, attemptedAt: retrievalTimestamp, successfulAt: source.status === "CURRENT" ? retrievalTimestamp : null, recordCount: sourceRows(source.name).length, recordsRejected: sourceRejected(source.name), latestObservation: sourceLatest(source.name), expectedFrequency: sourceFrequency(source.name), lastError: source.lastError ?? null }));
+    const rawRows = sourceRows(source.name);
+    const usableRows = validSourceRows(source.name);
+    const status = effectiveSourceStatus(source.name, source.status);
+    if (status === "DATA REQUIRED" && rawRows.length === 0) continue;
+    const futureRejected = rawRows.filter(rowIsFuture).length;
+    const lastError = source.lastError ?? (futureRejected > 0
+      ? `${futureRejected} next-Nairobi-day observation(s) were quarantined; the latest published observations remain in use.`
+      : null);
+    sourceIds.set(source.name, await upsertDataSource({ name: source.name, sourceType: source.sourceType, endpoint: source.endpoint, status: status as any, attemptedAt: retrievalTimestamp, successfulAt: status === "CURRENT" ? retrievalTimestamp : null, recordCount: usableRows.length, recordsRejected: sourceRejected(source.name), latestObservation: sourceLatest(source.name), expectedFrequency: sourceFrequency(source.name), lastError }));
   }
 
   let inserted = 0;
@@ -117,7 +134,7 @@ export async function persistCbkBatch(batch: CbkBatch) {
   const cbkSourceId = sourceIds.get("CBK key rates and FX") || null;
 
   for (const row of batch.marketRates) {
-    if (row.validationStatus !== "VALID") { rejected++; bump("CBK key rates and FX", "rejected"); continue; }
+    if (row.validationStatus !== "VALID" || isFutureObservationDate(row.observationDate, retrievalTimestamp)) { rejected++; bump("CBK key rates and FX", "rejected"); continue; }
     if (await hasMarketDuplicate(db, row.instrument, row.observationDate)) { duplicates++; bump("CBK key rates and FX", "duplicates"); continue; }
     try {
       await db.insert(marketData).values({ instrument: row.instrument, assetClass: "MONEY_MARKET", value: String(row.value), unit: row.unit, sourceId: cbkSourceId, asOf: row.observationDate, quality: "VALIDATED", observationDate: row.observationDate, publicationTimestamp: row.publicationTimestamp, retrievalTimestamp, frequency: row.frequency, currency: row.currency, sourceUrl: row.sourceUrl, ingestionStatus: "CURRENT", rawValue: row.rawValue } as any);
@@ -129,7 +146,7 @@ export async function persistCbkBatch(batch: CbkBatch) {
   }
 
   for (const row of batch.fxRates) {
-    if (row.validationStatus !== "VALID") { rejected++; bump("CBK key rates and FX", "rejected"); continue; }
+    if (row.validationStatus !== "VALID" || isFutureObservationDate(row.observationDate, retrievalTimestamp)) { rejected++; bump("CBK key rates and FX", "rejected"); continue; }
     if (await hasFxDuplicate(db, row.pair, row.observationDate)) { duplicates++; bump("CBK key rates and FX", "duplicates"); continue; }
     try {
       await db.insert(fxRates).values({ pair: row.pair, rate: String(row.value), asOf: row.observationDate, sourceId: cbkSourceId, quality: "VALIDATED", observationDate: row.observationDate, publicationTimestamp: row.publicationTimestamp, retrievalTimestamp, frequency: row.frequency, currency: row.currency, sourceUrl: row.sourceUrl, ingestionStatus: "CURRENT", rawValue: row.rawValue } as any);
@@ -142,7 +159,7 @@ export async function persistCbkBatch(batch: CbkBatch) {
 
   const billsSourceId = sourceIds.get("CBK Treasury Bills") || null;
   for (const row of batch.treasuryBills) {
-    if (row.validationStatus !== "VALID") { rejected++; bump("CBK Treasury Bills", "rejected"); continue; }
+    if (row.validationStatus !== "VALID" || isFutureObservationDate(row.issueDate, retrievalTimestamp)) { rejected++; bump("CBK Treasury Bills", "rejected"); continue; }
     if (await hasBillDuplicate(db, row.tenorDays, row.issueDate)) { duplicates++; bump("CBK Treasury Bills", "duplicates"); continue; }
     try {
       await db.insert(treasuryBills).values({ tenorDays: row.tenorDays, auctionDate: null, issueDate: row.issueDate, weightedAverageRate: String(row.weightedAverageRate), sourceId: billsSourceId, quality: "VALIDATED", observationDate: row.issueDate, publicationTimestamp: retrievalTimestamp, retrievalTimestamp, frequency: "AUCTION", currency: "KES", sourceUrl: row.sourceUrl, ingestionStatus: "CURRENT", rawValue: row.rawValue } as any);
@@ -155,7 +172,7 @@ export async function persistCbkBatch(batch: CbkBatch) {
 
   const curveSourceId = sourceIds.get("CBK yield curve observations") || billsSourceId;
   for (const row of batch.yieldCurve) {
-    if (row.validationStatus !== "VALID") { rejected++; bump("CBK yield curve observations", "rejected"); continue; }
+    if (row.validationStatus !== "VALID" || isFutureObservationDate(row.observationDate, retrievalTimestamp)) { rejected++; bump("CBK yield curve observations", "rejected"); continue; }
     const existing = await db.select({ id: yieldCurve.id, sourceUrl: yieldCurve.sourceUrl }).from(yieldCurve).where(and(eq(yieldCurve.tenor, row.tenor), eq(yieldCurve.curveDate, row.observationDate))).limit(1);
     if (existing[0]) {
       // Replace a legacy same-date point if it came from the old “Bills on Offer” parser.
@@ -178,16 +195,21 @@ export async function persistCbkBatch(batch: CbkBatch) {
   const durationMs = completedAt.getTime() - startedAtMs;
   for (const source of batch.sources) {
     const rows = sourceRows(source.name);
-    if (source.status === "DATA REQUIRED" && rows.length === 0) continue;
+    const usableRows = validSourceRows(source.name);
+    const status = effectiveSourceStatus(source.name, source.status);
+    if (status === "DATA REQUIRED" && rows.length === 0) continue;
     const counts = counterFor(source.name);
-    const status = source.status;
     const sourceId = sourceIds.get(source.name) ?? 0;
-    await upsertDataSource({ name: source.name, sourceType: source.sourceType, endpoint: source.endpoint, status, attemptedAt: retrievalTimestamp, successfulAt: status === "CURRENT" ? retrievalTimestamp : null, recordCount: rows.length, recordsRejected: counts.rejected, recordsInserted: counts.inserted, duplicates: counts.duplicates, lastRunDurationMs: durationMs, latestObservation: sourceLatest(source.name), expectedFrequency: sourceFrequency(source.name), lastError: source.lastError ?? (counts.rejected > 0 ? `${counts.rejected} observation(s) were quarantined; valid observations are retained.` : status === "ERROR" ? "Expected observations missing or source parser validation failed." : null) });
+    const futureRejected = rows.filter(rowIsFuture).length;
+    const lastError = source.lastError ?? (counts.rejected > 0
+      ? `${counts.rejected} observation(s) were rejected or quarantined; future-dated values are excluded and validated observations are retained.`
+      : status === "ERROR" ? "Expected observations missing or source parser validation failed." : null);
+    await upsertDataSource({ name: source.name, sourceType: source.sourceType, endpoint: source.endpoint, status: status as any, attemptedAt: retrievalTimestamp, successfulAt: status === "CURRENT" ? retrievalTimestamp : null, recordCount: usableRows.length, recordsRejected: counts.rejected, recordsInserted: counts.inserted, duplicates: counts.duplicates, lastRunDurationMs: durationMs, latestObservation: sourceLatest(source.name), expectedFrequency: sourceFrequency(source.name), lastError });
     if (sourceId) {
-      const runStatus = status === "CURRENT" ? "CURRENT" : status === "STALE" ? "STALE" : status === "DATA REQUIRED" ? "ERROR" : "ERROR";
-      const dates = rows.map((row) => { const value = row as { observationDate?: Date; issueDate?: Date; auctionDate?: Date }; return value.observationDate ?? value.issueDate ?? value.auctionDate ?? null; }).filter((value): value is Date => Boolean(value));
+      const runStatus = status === "CURRENT" ? "CURRENT" : status === "STALE" ? "STALE" : "ERROR";
+      const dates = usableRows.map(rowObservationDate).filter((value): value is Date => Boolean(value));
       dates.sort((a, b) => a.getTime() - b.getTime());
-      await recordIngestionRun({ sourceId, status: runStatus, attemptedAt: retrievalTimestamp, completedAt, observationStart: dates[0] ?? null, observationEnd: dates[dates.length - 1] ?? null, recordsImported: counts.inserted, recordsRejected: counts.rejected, duplicates: counts.duplicates, error: status === "ERROR" || status === "DATA REQUIRED" ? source.lastError ?? "Expected observations missing or source parser validation failed." : null, metadata: { endpoint: source.endpoint, rowsParsed: rows.length, durationMs } });
+      await recordIngestionRun({ sourceId, status: runStatus, attemptedAt: retrievalTimestamp, completedAt, observationStart: dates[0] ?? null, observationEnd: dates[dates.length - 1] ?? null, recordsImported: counts.inserted, recordsRejected: counts.rejected, duplicates: counts.duplicates, error: counts.rejected > 0 ? lastError : status === "ERROR" || status === "DATA REQUIRED" ? lastError ?? "Expected observations missing or source parser validation failed." : null, metadata: { endpoint: source.endpoint, rowsParsed: rows.length, validRows: usableRows.length, futureDatedRejected: futureRejected, durationMs } });
     }
   }
   return { inserted, duplicates, rejected, retrievedAt: retrievalTimestamp.toISOString(), durationMs };
@@ -196,20 +218,23 @@ export async function persistCbkBatch(batch: CbkBatch) {
 export async function getLatestMarketData() {
   const db = await getDb();
   if (!db) return [];
-  return db.select().from(marketData).orderBy(desc(marketData.observationDate)).limit(100);
+  const today = nairobiCalendarDate();
+  return db.select().from(marketData).where(lte(marketData.observationDate, today)).orderBy(desc(marketData.observationDate)).limit(100);
 }
 
 export async function getLatestFxRates() {
   const db = await getDb();
   if (!db) return [];
-  return db.select().from(fxRates).orderBy(desc(fxRates.observationDate)).limit(100);
+  const today = nairobiCalendarDate();
+  return db.select().from(fxRates).where(lte(fxRates.observationDate, today)).orderBy(desc(fxRates.observationDate)).limit(100);
 }
 
 export async function getLatestTreasuryBills() {
   const db = await getDb();
   if (!db) return [];
-  // Ignore legacy rows from the old “Bills on Offer” parser: they paired a previous rate with a future auction date.
-  const rows = await db.select().from(treasuryBills).where(isNotNull(treasuryBills.issueDate)).orderBy(desc(treasuryBills.observationDate)).limit(1000);
+  // Ignore legacy rows from the old “Bills on Offer” parser and any not-yet-published result dated in the future.
+  const today = nairobiCalendarDate();
+  const rows = await db.select().from(treasuryBills).where(and(isNotNull(treasuryBills.issueDate), lte(treasuryBills.issueDate, today))).orderBy(desc(treasuryBills.observationDate)).limit(1000);
   const latestByTenor = new Map<number, (typeof rows)[number]>();
   for (const row of rows) if (!latestByTenor.has(row.tenorDays)) latestByTenor.set(row.tenorDays, row);
   return [91, 182, 364].map((tenor) => latestByTenor.get(tenor)).filter((row): row is (typeof rows)[number] => Boolean(row));
@@ -218,7 +243,8 @@ export async function getLatestTreasuryBills() {
 export async function getLatestTreasuryBonds() {
   const db = await getDb();
   if (!db) return [];
-  return db.select().from(treasuryBonds).orderBy(desc(treasuryBonds.observationDate)).limit(100);
+  const today = nairobiCalendarDate();
+  return db.select().from(treasuryBonds).where(lte(treasuryBonds.observationDate, today)).orderBy(desc(treasuryBonds.observationDate)).limit(100);
 }
 
 export async function getLatestYieldCurve() {
@@ -234,11 +260,12 @@ export async function getLatestYieldCurve() {
     .limit(1);
   if (!source[0]?.id) return [];
 
-  // Only use the latest shared observation date for this source, so points
-  // from different auction cycles are never mixed in one fitted curve.
+  // Only use the latest published shared observation date for this source.
+  // Future-dated documents remain quarantined until their Nairobi date arrives.
+  const today = nairobiCalendarDate();
   const newest = await db.select({ curveDate: yieldCurve.curveDate })
     .from(yieldCurve)
-    .where(eq(yieldCurve.sourceId, source[0].id))
+    .where(and(eq(yieldCurve.sourceId, source[0].id), lte(yieldCurve.curveDate, today)))
     .orderBy(desc(yieldCurve.curveDate))
     .limit(1);
   if (!newest[0]?.curveDate) return [];
@@ -248,6 +275,7 @@ export async function getLatestYieldCurve() {
     .where(and(
       eq(yieldCurve.sourceId, source[0].id),
       eq(yieldCurve.curveDate, newest[0].curveDate),
+      lte(yieldCurve.curveDate, today),
     ))
     .orderBy(asc(yieldCurve.maturityYears))
     .limit(50);
