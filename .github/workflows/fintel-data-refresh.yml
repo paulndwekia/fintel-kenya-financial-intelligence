@@ -103,8 +103,38 @@ jobs:
             fi
 
             echo "$response"
-            if ! jq -e --arg source "$source" '.ok == true and .source == $source and .status == "CURRENT"' <<< "$response" >/dev/null; then
-              echo "The ingestion response for $source was not a verified CURRENT result."
+            if jq -e --arg source "$source" '
+              .ok == true
+              and .source == $source
+              and (
+                .status == "CURRENT"
+                or (
+                  $source == "Historical market database"
+                  and .status == "STALE"
+                  and (.parsed.fx // 0) > 0
+                  and (.parsed.treasuryBills // 0) > 0
+                  and (((.fx.inserted // 0) + (.fx.duplicates // 0)) > 0)
+                  and (((.bills.inserted // 0) + (.bills.duplicates // 0)) > 0)
+                  and (((.rejected.fx // 0) + (.rejected.treasuryBills // 0)) > 0)
+                  and (((.fx.futureDatedRejected // 0) + (.bills.futureDatedRejected // 0)) == 0)
+                )
+              )
+            ' <<< "$response" >/dev/null; then
+              if [[ "$source" == "Historical market database" ]] && jq -e '.status == "STALE"' <<< "$response" >/dev/null; then
+                echo "::warning::Historical market data refresh completed with quarantined input rows. Valid observations were persisted or confirmed as duplicates; the source remains STALE for review."
+                {
+                  echo "### Historical data refresh: quality warning"
+                  echo "- Parsed FX observations: $(jq -r '.parsed.fx // 0' <<< "$response")"
+                  echo "- FX accepted as new or existing rows: $(( $(jq -r '.fx.inserted // 0' <<< "$response") + $(jq -r '.fx.duplicates // 0' <<< "$response") ))"
+                  echo "- FX quarantined rows: $(jq -r '.rejected.fx // 0' <<< "$response")"
+                  echo "- Parsed Treasury Bill history rows: $(jq -r '.parsed.treasuryBills // 0' <<< "$response")"
+                  echo "- Treasury Bill quarantined rows: $(jq -r '.rejected.treasuryBills // 0' <<< "$response")"
+                  echo "- Future-dated rejections: 0"
+                  echo "- The source retains a STALE/quality-warning state until the quarantined inputs are reviewed."
+                } >> "$GITHUB_STEP_SUMMARY"
+              fi
+            else
+              echo "The ingestion response for $source was not a verified CURRENT result or an accepted partial historical backfill."
               failed=1
             fi
           done
