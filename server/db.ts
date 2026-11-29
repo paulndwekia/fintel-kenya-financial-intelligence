@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { InsertUser, auditLogs, dataSources, fxRates, historicalPrices, ingestionRuns, instruments, marketData, portfolios, portfolioPositions, researchDocuments, researchMessages, researchSessions, riskResults, treasuryBills, treasuryBonds, users, yieldCurve } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 import type { CbkBatch } from "./ingestion/cbk";
-import type { BondObservation, HistoricalObservation } from "./ingestion/phase2";
+import { assessBondBatchFreshness, type BondObservation, type HistoricalObservation } from "./ingestion/phase2";
 import { classifyObservedDataStatus, isDuplicateKeyError, isFutureObservationDate, nairobiCalendarDate } from "./dataIntegrity";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -464,28 +464,29 @@ export async function persistTreasuryBondBatch(records: BondObservation[], optio
   }
 
   const finishedAt = new Date();
-  const latestValidObservation = records
-    .filter((row) => row.validationStatus === "VALID" && row.observationDate)
-    .map((row) => row.observationDate as Date)
-    .sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+  const freshness = assessBondBatchFreshness(records, attemptedAt);
+  const latestValidObservation = freshness.latestObservation;
   const processedCount = inserted + refreshed + duplicates;
-  const status = classifyObservedDataStatus({
-    latestObservation: latestValidObservation,
-    attemptedAt,
-    processedCount,
-    maxAgeDays: 14,
-  });
+  const status = processedCount > 0
+    ? (freshness.current ? "CURRENT" : "STALE")
+    : "ERROR";
   const qualityWarnings = [
-    rejected > 0 ? `${rejected} bond observations were quarantined during validation.` : null,
+    freshness.latestAuctionRejected > 0
+      ? `${freshness.latestAuctionRejected} observation(s) from the latest Bond auction failed validation.`
+      : null,
+    freshness.olderRejected > 0
+      ? `${freshness.olderRejected} older Bond observation(s) were quarantined; these do not invalidate a complete latest auction.`
+      : null,
     ...(options.errors ?? []).map((item) => item.error),
+    status === "STALE" && freshness.latestAuctionRejected === 0
+      ? "The latest validated CBK Treasury Bond observation is outside the 14-day freshness window or the newest result batch is incomplete."
+      : null,
   ].filter((value): value is string => Boolean(value));
   const errorMessage = status === "ERROR"
     ? "No validated Treasury Bond observations were imported or confirmed as duplicates."
     : qualityWarnings.length
       ? qualityWarnings.join("; ")
-      : status === "STALE"
-        ? "The latest validated CBK Treasury Bond observation is older than the 14-day freshness window."
-        : null;
+      : null;
 
   await upsertDataSource({
     name: "CBK Treasury Bonds",
@@ -508,13 +509,18 @@ export async function persistTreasuryBondBatch(records: BondObservation[], optio
     status,
     attemptedAt,
     completedAt: finishedAt,
-    observationStart: records.filter((row) => row.validationStatus === "VALID").map((row) => row.observationDate).filter(Boolean).sort((a, b) => a!.getTime() - b!.getTime())[0] ?? null,
+    observationStart: records.map((row) => row.observationDate).filter(Boolean).sort((a, b) => a!.getTime() - b!.getTime())[0] ?? null,
     observationEnd: latestValidObservation,
     recordsImported: inserted + refreshed,
     recordsRejected: rejected,
     duplicates,
     error: errorMessage,
-    metadata: { documents: new Set(records.map((row) => row.documentUrl)).size, refreshed },
+    metadata: {
+      documents: new Set(records.map((row) => row.documentUrl)).size,
+      refreshed,
+      latestAuctionRejected: freshness.latestAuctionRejected,
+      olderRejected: freshness.olderRejected,
+    },
   });
   return { status, inserted, refreshed, duplicates, rejected, errors: options.errors ?? [], sourceId };
 }
