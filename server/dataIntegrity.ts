@@ -57,6 +57,10 @@ export function classifyObservedDataStatus(input: {
   const observedAt = input.latestObservation;
   if (!observedAt || Number.isNaN(observedAt.getTime())) return "STALE";
 
+  // A date on the next Nairobi calendar day is not a published observation,
+  // even when it falls inside the old 24-hour UTC tolerance window.
+  if (isFutureObservationDate(observedAt, input.attemptedAt)) return "STALE";
+
   const ageMs = input.attemptedAt.getTime() - observedAt.getTime();
   const oneDayMs = 24 * 60 * 60 * 1000;
   const maxAgeMs = (input.maxAgeDays ?? 14) * oneDayMs;

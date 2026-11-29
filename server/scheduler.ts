@@ -5,6 +5,7 @@ import { CBK_URLS, fetchCbkBatch, fetchWithRetry } from "./ingestion/cbk";
 import { fetchTreasuryBillResultDocuments, fetchTreasuryBondDocuments, parseHistoricalFxCsv, parseHistoricalTreasuryBillHtml } from "./ingestion/phase2";
 import { getDataSourceByTaskUid, persistCbkBatch, persistHistoricalObservations, persistTreasuryBondBatch, recordIngestionRun, upsertDataSource } from "./db";
 import { sdk } from "./_core/sdk";
+import { isFutureObservationDate } from "./dataIntegrity";
 
 const GITHUB_ACTIONS_ISSUER = "https://token.actions.githubusercontent.com";
 const GITHUB_ACTIONS_AUDIENCE = "https://fintel-kenya-financial-intelligence.onrender.com";
@@ -59,12 +60,19 @@ export async function runScheduledSource(sourceName: string) {
     // The CBK Bills & Bonds landing page can serve a stale first page of the
     // historical table. When that happens, use the dated official auction PDF,
     // which carries the accepted-bid weighted averages for all three tenors.
-    if (!isFxRun && batch.treasuryBills.filter((row) => row.validationStatus === "VALID").length !== 3) {
+    const currentValidBills = batch.treasuryBills.filter((row) =>
+      row.validationStatus === "VALID" && !isFutureObservationDate(row.issueDate, attemptedAt)
+    );
+    if (!isFxRun && currentValidBills.length !== 3) {
       const pdfBatch = await fetchTreasuryBillResultDocuments({ maxDocuments: 12 });
-      const now = Date.now();
+      const now = attemptedAt.getTime();
+      const futureDatedRows = pdfBatch.records.filter((row) => isFutureObservationDate(row.issueDate, pdfBatch.retrievedAt)).length;
       const freshRows = pdfBatch.records.filter((row) => {
         const age = now - row.issueDate.getTime();
-        return row.validationStatus === "VALID" && age >= -24 * 60 * 60 * 1000 && age <= 14 * 24 * 60 * 60 * 1000;
+        return row.validationStatus === "VALID"
+          && !isFutureObservationDate(row.issueDate, pdfBatch.retrievedAt)
+          && age >= -24 * 60 * 60 * 1000
+          && age <= 14 * 24 * 60 * 60 * 1000;
       });
       const latestByTenor = new Map(freshRows.map((row) => [row.tenorDays, row] as const));
       const billRows = [91, 182, 364].map((tenor) => latestByTenor.get(tenor)).filter((row) => row !== undefined);
@@ -82,7 +90,15 @@ export async function runScheduledSource(sourceName: string) {
         batch = {
           ...batch, treasuryBills: billObservations, yieldCurve: curveObservations,
           sources: batch.sources.map((source) => source.name === "CBK Treasury Bills" || source.name === "CBK yield curve observations"
-            ? { name: source.name, sourceType: "official CBK auction-results PDF", endpoint: documentUrl, status: "CURRENT" as const }
+            ? {
+                name: source.name,
+                sourceType: "official CBK auction-results PDF",
+                endpoint: documentUrl,
+                status: "CURRENT" as const,
+                ...(futureDatedRows > 0
+                  ? { lastError: `${futureDatedRows} next-Nairobi-day Treasury Bill observation(s) were excluded; the latest published auction remains in use.` }
+                  : {}),
+              }
             : source),
         };
       } else {
