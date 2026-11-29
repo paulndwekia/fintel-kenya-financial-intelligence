@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { Request, Response } from "express";
 import { CBK_URLS, fetchCbkBatch, fetchWithRetry } from "./ingestion/cbk";
-import { fetchTreasuryBillResultDocuments, fetchTreasuryBondDocuments, parseHistoricalFxCsv, parseHistoricalTreasuryBillHtml } from "./ingestion/phase2";
+import { fetchTreasuryBillResultDocuments, fetchTreasuryBondDocuments, filterFreshPublishedTreasuryBillRows, parseHistoricalFxCsv, parseHistoricalTreasuryBillHtml } from "./ingestion/phase2";
 import { getDataSourceByTaskUid, persistCbkBatch, persistHistoricalObservations, persistTreasuryBondBatch, recordIngestionRun, upsertDataSource } from "./db";
 import { sdk } from "./_core/sdk";
 import { isFutureObservationDate } from "./dataIntegrity";
@@ -65,15 +65,8 @@ export async function runScheduledSource(sourceName: string) {
     );
     if (!isFxRun && currentValidBills.length !== 3) {
       const pdfBatch = await fetchTreasuryBillResultDocuments({ maxDocuments: 12 });
-      const now = attemptedAt.getTime();
-      const futureDatedRows = pdfBatch.records.filter((row) => isFutureObservationDate(row.issueDate, pdfBatch.retrievedAt)).length;
-      const freshRows = pdfBatch.records.filter((row) => {
-        const age = now - row.issueDate.getTime();
-        return row.validationStatus === "VALID"
-          && !isFutureObservationDate(row.issueDate, pdfBatch.retrievedAt)
-          && age >= -24 * 60 * 60 * 1000
-          && age <= 14 * 24 * 60 * 60 * 1000;
-      });
+      const futureDatedRows = pdfBatch.futureDatedRows;
+      const freshRows = filterFreshPublishedTreasuryBillRows(pdfBatch.records, attemptedAt);
       const latestByTenor = new Map(freshRows.map((row) => [row.tenorDays, row] as const));
       const billRows = [91, 182, 364].map((tenor) => latestByTenor.get(tenor)).filter((row) => row !== undefined);
 
