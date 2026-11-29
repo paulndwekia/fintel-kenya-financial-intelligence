@@ -393,7 +393,7 @@ async function discoverTreasuryBillResultLinks(html: string, errors: Array<{ url
 }
 
 /** Return only a full, fresh, three-tenor CBK auction observation. */
-export function filterFreshPublishedTreasuryBillRows(records: Array<Pick<BillObservation, "validationStatus" | "issueDate">>, asOf: Date) {
+export function filterFreshPublishedTreasuryBillRows<T extends Pick<BillObservation, "validationStatus" | "issueDate">>(records: T[], asOf: Date): T[] {
   return records.filter((row) => {
     const age = asOf.getTime() - row.issueDate.getTime();
     return row.validationStatus === "VALID"
