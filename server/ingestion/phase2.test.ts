@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessBondBatchFreshness, normalizePdfFetchUrl, extractTreasuryBillResultLinks, extractTreasuryBondDocumentLinks, missingWeekdayCount, parseHistoricalFxCsv, parseHistoricalTreasuryBillHtml, parseTreasuryBillResultText, parseTreasuryBondResultText } from "./phase2";
+import { assessBondBatchFreshness, filterFreshPublishedTreasuryBillRows, normalizePdfFetchUrl, extractTreasuryBillResultLinks, extractTreasuryBondDocumentLinks, missingWeekdayCount, parseHistoricalFxCsv, parseHistoricalTreasuryBillHtml, parseTreasuryBillResultText, parseTreasuryBondResultText } from "./phase2";
 
 const bondText = `RESULTS FOR REOPENED FIFTEEN AND THIRTY YEARS TREASURY BONDS ISSUE NOs. FXD3/2019/015 AND SDB1/2011/030 DATED 07/09/2026
 ISSUE NUMBER FXD3/2019/015 SDB1/2011/030
@@ -21,6 +21,22 @@ Price per Kshs 100 at average interest rate 97.8651 95.7759 91.7402
 C. NEXT TREASURY BILLS AUCTIONS: ISSUE NOS. 2708/091, 2682/182 & 2637/364 DATED 16/11/2026`;
 
 describe("FINTEL Phase 2 ingestion parsers", () => {
+  it("skips next-Nairobi-day TBill PDFs but accepts the latest already-published tenor records", () => {
+    const asOf = new Date("2026-11-29T07:00:00.000Z");
+    const future = [91, 182, 364].map((tenor) => ({
+      validationStatus: "VALID" as const,
+      issueDate: new Date("2026-11-30T00:00:00.000Z"),
+      tenorDays: tenor,
+    }));
+    const published = [91, 182, 364].map((tenor) => ({
+      validationStatus: "VALID" as const,
+      issueDate: new Date("2026-11-23T00:00:00.000Z"),
+      tenorDays: tenor,
+    }));
+    expect(filterFreshPublishedTreasuryBillRows(future, asOf)).toHaveLength(0);
+    expect(filterFreshPublishedTreasuryBillRows(published, asOf).map((row) => row.tenorDays)).toEqual([91, 182, 364]);
+  });
+
   it("keeps a fresh latest Bond auction current when only older documents contain rejected rows", () => {
     const latest = new Date("2026-11-23T00:00:00.000Z");
     const older = new Date("2026-10-05T00:00:00.000Z");
