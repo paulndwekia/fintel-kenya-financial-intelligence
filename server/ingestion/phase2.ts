@@ -124,18 +124,20 @@ export function assessBondBatchFreshness(
   records: Array<Pick<BondObservation, "validationStatus" | "observationDate" | "documentUrl">>,
   attemptedAt: Date,
 ) {
-  const datedRecords = records.filter((row) => row.observationDate);
+  const futureDated = records.filter((row) => row.observationDate && isFutureObservationDate(row.observationDate, attemptedAt));
+  const publishedRecords = records.filter((row) => !row.observationDate || !isFutureObservationDate(row.observationDate, attemptedAt));
+  const datedRecords = publishedRecords.filter((row) => row.observationDate);
   const latestBatchDate = datedRecords
     .map((row) => row.observationDate as Date)
     .sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
-  const validRecords = records.filter((row) => row.validationStatus === "VALID" && row.observationDate);
+  const validRecords = publishedRecords.filter((row) => row.validationStatus === "VALID" && row.observationDate);
   const latestValidDate = validRecords
     .map((row) => row.observationDate as Date)
     .sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
   const latestValidDocuments = new Set(validRecords
     .filter((row) => row.observationDate?.getTime() === latestValidDate?.getTime())
     .map((row) => row.documentUrl));
-  const rejected = records.filter((row) => row.validationStatus !== "VALID");
+  const rejected = publishedRecords.filter((row) => row.validationStatus !== "VALID");
   const latestAuctionRejected = rejected.filter((row) =>
     row.observationDate?.getTime() === latestBatchDate?.getTime() ||
     (!row.observationDate && latestValidDocuments.has(row.documentUrl))
@@ -152,6 +154,7 @@ export function assessBondBatchFreshness(
     latestObservation: latestValidDate,
     latestAuctionRejected,
     olderRejected,
+    futureDatedRejected: futureDated.length,
   };
 }
 
