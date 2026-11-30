@@ -20,6 +20,8 @@ React FINTEL terminal
 
 The Python engine remains the source of financial calculations. The frontend does not generate market values and does not present sample inputs as live observations.
 
+Production persistence uses Neon PostgreSQL (project `FINTEL`, default branch `main`, database `fintel`). The connection string remains a protected Render environment variable. Legacy MySQL/TiDB notes are not the production data source.
+
 ## Preserved capabilities
 
 The project preserves CBK market data, FX, Treasury Bills, Treasury Bonds, yield-curve construction, bond pricing, YTM, duration, modified duration, convexity, DV01, Black-Scholes-Merton, CRR Binomial, Monte Carlo, Greeks, volatility analytics, parametric VaR, expected shortfall, drawdown, stress testing, portfolio analytics, and observed-history backtesting.
@@ -59,12 +61,21 @@ Portfolio writes, risk execution, manual ingestion, and audit-log access are pro
 
 The current rate limiter is process-local because the managed preview runs as one process. A horizontally scaled deployment should move buckets to a shared store. MFA and email-verification policy remain deployment decisions.
 
-## Scheduler handoff
+## Production refresh schedule
 
-The callback is available at `/api/scheduled/cbk-ingestion` and authenticates cron callers through the existing SDK. Source definitions retain cadence, task UID, next scheduled time, inserted/duplicate/rejected counts, duration, and errors. Four production Heartbeat jobs are defined for current market data, Treasury Bills, Treasury Bonds, and historical backfill.
+The active production refresh runner is [`.github/workflows/fintel-data-refresh.yml`](.github/workflows/fintel-data-refresh.yml). It uses a short-lived GitHub Actions OIDC identity to call `/api/scheduled/cbk-ingestion`. Before ingestion, the workflow verifies that Render serves the expected commit and that `/api/system/readiness` reports a connected PostgreSQL database.
 
-The site must be deployed before those jobs are created or enabled. No production scheduler task is created against the sandbox preview. After deployment, create the four project-level jobs, persist their task UIDs into `data_sources.scheduleCronTaskUid`, enable the scheduler flag, and verify callback logs.
+Scheduled UTC windows:
 
+- `15 6 * * 1-5` — CBK key rates and FX
+- `30 10 * * 1-5` — CBK Treasury Bills
+- `0 11 * * 1-5` — CBK Treasury Bonds
+- `0 2 * * 0` — historical market database backfill
+
+`server/scheduler.ts` defines the matching source-schedule contract for diagnostics. In the production Neon database checked on 30 November 2026, the active `data_sources.scheduleCronTaskUid` fields were null, so no external Heartbeat task UIDs were registered. Do not create a second scheduler against the same sources unless the production orchestration owner explicitly changes the active path.
+
+The workflow serializes refresh runs, retries transient requests, and keeps accepted partial historical backfills in a `STALE` quality-warning state until rejected input rows are reviewed. A successful workflow run does not silently convert a partial historical import into `CURRENT`.
+ 
 ## Data sources
 
 Current data is sourced from official public CBK pages and documents. FINTEL is an independent platform and does not imply CBK endorsement. CRM integration is not connected in this milestone and remains explicitly `CRM DATA REQUIRED`.
