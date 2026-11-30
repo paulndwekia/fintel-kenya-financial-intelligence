@@ -3,7 +3,7 @@ import { normalizePostgresConnectionString } from "./dbConnection";
 
 describe("PostgreSQL connection-string TLS mode", () => {
   it.each(["prefer", "require", "verify-ca"])("pins legacy sslmode=%s to verify-full", (sslMode) => {
-    const input = \`postgresql://app:placeholder@ep-example.neon.tech/fintel?sslmode=\${sslMode}&channel_binding=require\`;
+    const input = "postgresql://app:placeholder@ep-example.neon.tech/fintel?sslmode=" + sslMode + "&channel_binding=require";
     const normalized = new URL(normalizePostgresConnectionString(input));
 
     expect(normalized.searchParams.get("sslmode")).toBe("verify-full");
@@ -13,7 +13,7 @@ describe("PostgreSQL connection-string TLS mode", () => {
   });
 
   it.each(["verify-full", "disable"])("preserves explicit sslmode=%s", (sslMode) => {
-    const input = \`postgres://app:placeholder@localhost/fintel?sslmode=\${sslMode}\`;
+    const input = "postgres://app:placeholder@localhost/fintel?sslmode=" + sslMode;
     expect(normalizePostgresConnectionString(input)).toBe(input);
   });
 
