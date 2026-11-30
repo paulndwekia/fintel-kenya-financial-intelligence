@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { InsertUser, auditLogs, dataSources, fxRates, historicalPrices, ingestionRuns, instruments, marketData, portfolios, portfolioPositions, researchDocuments, researchMessages, researchSessions, riskResults, treasuryBills, treasuryBonds, users, yieldCurve } from "../drizzle/schema";
 import { ENV } from "./_core/env";
+import { normalizePostgresConnectionString } from "./dbConnection";
 import type { CbkBatch } from "./ingestion/cbk";
 import { assessBondBatchFreshness, type BondObservation, type HistoricalObservation } from "./ingestion/phase2";
 import { classifyObservedDataStatus, isDuplicateKeyError, isFutureObservationDate, nairobiCalendarDate } from "./dataIntegrity";
@@ -14,7 +15,7 @@ export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
       _pool = new Pool({
-        connectionString: process.env.DATABASE_URL,
+        connectionString: normalizePostgresConnectionString(process.env.DATABASE_URL),
         max: 8,
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 10_000,
