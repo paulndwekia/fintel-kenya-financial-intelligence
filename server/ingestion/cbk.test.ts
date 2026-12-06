@@ -30,9 +30,9 @@ const billsFixture = `<html><body><table>
 
 describe("current CBK endpoint", () => {
   it("uses the current official CBK statistics endpoints", () => {
-    expect(CBK_URLS.forex).toBe("https://centralbank.go.ke/statistics/treasury-bond-results/");
-    expect(CBK_URLS.treasuryBills).toBe("https://centralbank.go.ke/statistics/treasury-bills-results/");
-    expect(CBK_URLS.treasuryBillAverageRates).toBe("https://centralbank.go.ke/statistics/treasury-bills-average-rates/");
+    expect(CBK_URLS.forex).toBe("https://www.centralbank.go.ke/new-rates/");
+    expect(CBK_URLS.treasuryBills).toBe("https://centralbank.go.ke/treasury-bills-on-offer/");
+    expect(CBK_URLS.treasuryBillAverageRates).toBe("https://www.centralbank.go.ke/bills-bonds/treasury-bills-average-rates/");
     expect(CBK_URLS.treasuryBonds).toBe("https://centralbank.go.ke/statistics/treasury-bond-results/");
   });
 });
