@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCbkForexPage, parseCbkTreasuryBillsPage, validateBatch } from "./cbk";
+import { CBK_URLS, parseCbkForexPage, parseCbkTreasuryBillsPage, validateBatch } from "./cbk";
 
 const forexFixture = `<html><body>
   <table><tr><td>05/01/2024</td><td>US DOLLAR</td><td>157.9012</td></tr></table>
@@ -26,6 +26,13 @@ const billsFixture = `<html><body><table>
   <tr><td>2026-10-05</td><td>2631</td><td>364</td><td></td><td></td><td>9.0100</td></tr>
   <tr><td>2026-10-12</td><td>2632</td><td>364</td><td></td><td></td><td>9.0352</td></tr>
 </table></body></html>`;
+
+
+describe("current CBK endpoint", () => {
+  it("uses the published New Rates page for the daily FX feed", () => {
+    expect(CBK_URLS.forex).toBe("https://www.centralbank.go.ke/new-rates/");
+  });
+});
 
 describe("CBK parser and validation", () => {
   it("uses the current FX block and its Posted On date rather than older archive values", () => {
