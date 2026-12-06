@@ -14,8 +14,13 @@ let _pool: Pool | null = null;
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
+      const rawConnectionString = process.env.DATABASE_URL;
+      const normalizedConnectionString = normalizePostgresConnectionString(rawConnectionString);
+      if (normalizedConnectionString !== rawConnectionString) {
+        console.info("[Database] PostgreSQL TLS mode normalized to verify-full.");
+      }
       _pool = new Pool({
-        connectionString: normalizePostgresConnectionString(process.env.DATABASE_URL),
+        connectionString: normalizedConnectionString,
         max: 8,
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 10_000,
