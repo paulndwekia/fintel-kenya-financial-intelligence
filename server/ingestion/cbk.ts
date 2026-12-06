@@ -1,7 +1,7 @@
 import axios from "axios";
 
 export const CBK_URLS = {
-  forex: "https://www.centralbank.go.ke/forex/",
+  forex: "https://www.centralbank.go.ke/new-rates/",
   // The offer page reports the NEXT auction and repeats a previous average rate.
   // It must not be used as if that rate belonged to the future auction date.
   treasuryBills: "https://www.centralbank.go.ke/bills-bonds/treasury-bills/",
