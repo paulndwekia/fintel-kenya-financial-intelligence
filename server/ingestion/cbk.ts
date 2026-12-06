@@ -1,11 +1,11 @@
 import axios from "axios";
 
 export const CBK_URLS = {
-  forex: "https://centralbank.go.ke/statistics/treasury-bond-results/",
+  forex: "https://www.centralbank.go.ke/new-rates/",
   // The offer page reports the NEXT auction and repeats a previous average rate.
   // It must not be used as if that rate belonged to the future auction date.
-  treasuryBills: "https://centralbank.go.ke/statistics/treasury-bills-results/",
-  treasuryBillAverageRates: "https://centralbank.go.ke/statistics/treasury-bills-average-rates/",
+  treasuryBills: "https://centralbank.go.ke/treasury-bills-on-offer/",
+  treasuryBillAverageRates: "https://www.centralbank.go.ke/bills-bonds/treasury-bills-average-rates/",
   historicalFxCsv: "https://www.centralbank.go.ke/uploads/fx_rates/historical_data.csv",
   treasuryBonds: "https://centralbank.go.ke/statistics/treasury-bond-results/",
   financialMarkets: "https://www.centralbank.go.ke/financial-markets/",
