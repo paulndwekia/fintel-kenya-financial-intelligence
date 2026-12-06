@@ -179,7 +179,7 @@ describe("FINTEL Phase 2 ingestion parsers", () => {
 
   it("extracts CBK Bill PDF links with reordered attributes and relative paths", () => {
     const links = extractTreasuryBillResultLinks('<a class="result-link" title="Auction result" href="/uploads/91_day_historical_treasury_bill_results/one%20result.pdf"> <strong>RESULTS 2707</strong> </a>');
-    expect(links).toEqual([{ url: "https://www.centralbank.go.ke/uploads/91_day_historical_treasury_bill_results/one%20result.pdf", label: "RESULTS 2707" }]);
+    expect(links).toEqual([{ url: "https://centralbank.go.ke/uploads/91_day_historical_treasury_bill_results/one%20result.pdf", label: "RESULTS 2707" }]);
   });
 
   it("uses dated accepted-bid Treasury Bill yields from the auction result, not the next auction", () => {
