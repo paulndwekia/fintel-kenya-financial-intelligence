@@ -251,7 +251,7 @@ export async function scheduledCbkIngestionHandler(req: Request, res: Response) 
 export async function ensureSourceDefinitions() {
   const now = new Date();
   for (const schedule of INGESTION_SCHEDULES) {
-    try { await upsertDataSource({ name: schedule.sourceName, sourceType: "CBK official connector", endpoint: schedule.sourceName === "CBK Treasury Bonds" ? CBK_URLS.treasuryBonds : schedule.sourceName === "CBK Treasury Bills" ? CBK_URLS.treasuryBillAverageRates : CBK_URLS.forex, status: "DATA REQUIRED", attemptedAt: now, successfulAt: null, recordCount: 0, expectedFrequency: schedule.frequency, nextScheduledAt: nextScheduledAt(schedule.sourceName, now), scheduleEnabled: process.env.CBK_SCHEDULER_ENABLED === "true", scheduleCronTaskUid: process.env[`CBK_TASK_UID_${schedule.sourceName.replace(/[^A-Z0-9]+/gi, "_").toUpperCase()}`] ?? null }); }
+    try { await upsertDataSource({ name: schedule.sourceName, sourceType: "CBK official connector", endpoint: schedule.sourceName === "CBK Treasury Bonds" ? CBK_URLS.treasuryBonds : schedule.sourceName === "CBK Treasury Bills" ? CBK_URLS.treasuryBillAverageRates : CBK_URLS.forex, status: "DATA REQUIRED", attemptedAt: now, recordAttempt: false, successfulAt: null, recordCount: 0, expectedFrequency: schedule.frequency, nextScheduledAt: nextScheduledAt(schedule.sourceName, now), scheduleEnabled: process.env.CBK_SCHEDULER_ENABLED === "true", scheduleCronTaskUid: process.env[`CBK_TASK_UID_${schedule.sourceName.replace(/[^A-Z0-9]+/gi, "_").toUpperCase()}`] ?? null }); }
     catch (error) { console.warn(`[Scheduler] Could not initialize ${schedule.sourceName}:`, error); }
   }
   return INGESTION_SCHEDULES;

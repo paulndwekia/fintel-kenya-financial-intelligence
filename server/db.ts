@@ -58,13 +58,73 @@ export async function getUserByOpenId(openId: string) {
   return result[0];
 }
 
-export async function upsertDataSource(input: { name: string; sourceType: string; endpoint: string; status: "READY" | "LIVE" | "CURRENT" | "STALE" | "BACKFILLING" | "DATA REQUIRED" | "ERROR"; attemptedAt: Date; successfulAt?: Date | null; recordCount: number; recordsRejected?: number; recordsInserted?: number; duplicates?: number; lastRunDurationMs?: number; nextScheduledAt?: Date | null; latestObservation?: Date | null; expectedFrequency?: string; progressPercent?: number; scheduleCronTaskUid?: string | null; scheduleEnabled?: boolean; lastError?: string | null; quality?: string }) {
+export function resolveLastAttemptedAt(
+  attemptedAt: Date,
+  previousAttempt: Date | null | undefined,
+  recordAttempt = true,
+): Date | null {
+  return recordAttempt ? attemptedAt : previousAttempt ?? null;
+}
+
+export function resolveDataSourceOperationalState(
+  input: {
+    status: string;
+    recordAttempt?: boolean;
+    recordCount: number;
+    recordsRejected?: number;
+    recordsInserted?: number;
+    duplicates?: number;
+    lastRunDurationMs?: number;
+    progressPercent?: number;
+    lastError?: string | null;
+    quality?: string;
+  },
+  previous?: {
+    status?: string | null;
+    recordCount?: number | null;
+    recordsRejected?: number | null;
+    recordsInserted?: number | null;
+    duplicates?: number | null;
+    lastRunDurationMs?: number | null;
+    progressPercent?: string | number | null;
+    lastError?: string | null;
+    quality?: string | null;
+  } | null,
+) {
+  // Scheduler bootstrapping updates connector metadata only. It must not erase
+  // the operational state written by the last real ingestion run.
+  const metadataOnly = input.recordAttempt === false && Boolean(previous);
+  const preserveValidated = input.status === "DATA REQUIRED"
+    && Boolean(previous?.recordCount)
+    && previous?.status === "CURRENT";
+  const preserveExistingState = metadataOnly || preserveValidated;
+  const effectiveStatus = metadataOnly
+    ? previous?.status ?? input.status
+    : preserveValidated ? "CURRENT" : input.status;
+
+  return {
+    status: effectiveStatus,
+    recordCount: preserveExistingState ? previous?.recordCount ?? input.recordCount : input.recordCount,
+    recordsRejected: input.recordsRejected ?? (preserveExistingState ? previous?.recordsRejected ?? 0 : 0),
+    recordsInserted: input.recordsInserted ?? previous?.recordsInserted ?? 0,
+    duplicates: input.duplicates ?? previous?.duplicates ?? 0,
+    lastRunDurationMs: input.lastRunDurationMs ?? previous?.lastRunDurationMs ?? null,
+    progressPercent: String(input.progressPercent ?? (preserveExistingState ? previous?.progressPercent ?? 0 : 0)),
+    lastError: input.lastError ?? (preserveExistingState ? previous?.lastError ?? null : null),
+    quality: input.quality ?? (
+      metadataOnly
+        ? previous?.quality ?? "UNKNOWN"
+        : ["CURRENT", "LIVE"].includes(effectiveStatus) ? "VALIDATED" : "UNKNOWN"
+    ),
+  };
+}
+
+export async function upsertDataSource(input: { name: string; sourceType: string; endpoint: string; status: "READY" | "LIVE" | "CURRENT" | "STALE" | "BACKFILLING" | "DATA REQUIRED" | "ERROR"; attemptedAt: Date; recordAttempt?: boolean; successfulAt?: Date | null; recordCount: number; recordsRejected?: number; recordsInserted?: number; duplicates?: number; lastRunDurationMs?: number; nextScheduledAt?: Date | null; latestObservation?: Date | null; expectedFrequency?: string; progressPercent?: number; scheduleCronTaskUid?: string | null; scheduleEnabled?: boolean; lastError?: string | null; quality?: string }) {
   const db = await getDb();
   if (!db) throw new Error("Database unavailable");
   const existing = await db.select().from(dataSources).where(eq(dataSources.name, input.name)).limit(1);
-  const preserveValidated = input.status === "DATA REQUIRED" && Boolean(existing[0]?.recordCount) && existing[0]?.status === "CURRENT";
-  const effectiveStatus = preserveValidated ? "CURRENT" : input.status;
-  const values = { name: input.name, sourceType: input.sourceType, endpoint: input.endpoint, status: effectiveStatus, expectedFrequency: input.expectedFrequency ?? existing[0]?.expectedFrequency ?? null, latestObservation: input.latestObservation ?? existing[0]?.latestObservation ?? null, lastUpdated: input.successfulAt ?? existing[0]?.lastUpdated ?? null, lastAttemptedAt: input.attemptedAt, lastSuccessfulUpdate: input.successfulAt ?? existing[0]?.lastSuccessfulUpdate ?? null, nextScheduledAt: input.nextScheduledAt ?? existing[0]?.nextScheduledAt ?? null, recordCount: preserveValidated ? existing[0]?.recordCount ?? input.recordCount : input.recordCount, recordsRejected: input.recordsRejected ?? (preserveValidated ? existing[0]?.recordsRejected ?? 0 : 0), recordsInserted: input.recordsInserted ?? existing[0]?.recordsInserted ?? 0, duplicates: input.duplicates ?? existing[0]?.duplicates ?? 0, lastRunDurationMs: input.lastRunDurationMs ?? existing[0]?.lastRunDurationMs ?? null, progressPercent: String(input.progressPercent ?? (preserveValidated ? existing[0]?.progressPercent ?? 0 : 0)), scheduleCronTaskUid: input.scheduleCronTaskUid ?? existing[0]?.scheduleCronTaskUid ?? null, scheduleEnabled: input.scheduleEnabled ?? existing[0]?.scheduleEnabled ?? false, lastError: input.lastError ?? (preserveValidated ? existing[0]?.lastError ?? null : null), quality: input.quality ?? (["CURRENT", "LIVE"].includes(effectiveStatus) ? "VALIDATED" : "UNKNOWN") };
+  const operationalState = resolveDataSourceOperationalState(input, existing[0]);
+  const values = { name: input.name, sourceType: input.sourceType, endpoint: input.endpoint, status: operationalState.status as any, expectedFrequency: input.expectedFrequency ?? existing[0]?.expectedFrequency ?? null, latestObservation: input.latestObservation ?? existing[0]?.latestObservation ?? null, lastUpdated: input.successfulAt ?? existing[0]?.lastUpdated ?? null, lastAttemptedAt: resolveLastAttemptedAt(input.attemptedAt, existing[0]?.lastAttemptedAt, input.recordAttempt !== false), lastSuccessfulUpdate: input.successfulAt ?? existing[0]?.lastSuccessfulUpdate ?? null, nextScheduledAt: input.nextScheduledAt ?? existing[0]?.nextScheduledAt ?? null, recordCount: operationalState.recordCount, recordsRejected: operationalState.recordsRejected, recordsInserted: operationalState.recordsInserted, duplicates: operationalState.duplicates, lastRunDurationMs: operationalState.lastRunDurationMs, progressPercent: operationalState.progressPercent, scheduleCronTaskUid: input.scheduleCronTaskUid ?? existing[0]?.scheduleCronTaskUid ?? null, scheduleEnabled: input.scheduleEnabled ?? existing[0]?.scheduleEnabled ?? false, lastError: operationalState.lastError, quality: operationalState.quality };
   if (existing[0]) {
     await db.update(dataSources).set(values).where(eq(dataSources.id, existing[0].id));
     return existing[0].id;
